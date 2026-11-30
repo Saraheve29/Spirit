@@ -237,3 +237,26 @@ input:focus, textarea:focus { border-color: var(--pink); box-shadow: 0 0 0 3px v
 .libtalk { margin-top: 6px; font-weight: 600; }
 
 input[type=range] { accent-color: var(--pink); padding: 0; border: none; background: none; box-shadow: none; }
+
+/* Elias's reading notes */
+.savednote.nopad { padding-left: 0; margin-top: 2px; }
+.notes { background: var(--card); border: 1.5px solid var(--border); border-radius: 20px; padding: 4px 16px 10px; }
+.notes summary { padding: 10px 0; font-weight: 700; font-size: 15px; color: var(--deep-pink); cursor: pointer; list-style: none; }
+.notes summary::-webkit-details-marker { display: none; }
+.notes summary::after { content: ' ▾'; }
+.notes[open] summary::after { content: ' ▴'; }
+.note { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-top: 1.5px solid var(--border); }
+.notetext { font-size: 16.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.notetext p { margin: 0 0 10px; }
+
+/* Moon pictures */
+.mooncards { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; max-width: 100%; }
+.mooncard { display: flex; gap: 12px; align-items: center; background: linear-gradient(135deg, #3B1730, #5C2244); color: #FFF3F8; border-radius: 18px; padding: 10px 14px 10px 10px; box-shadow: 0 4px 14px rgba(92, 34, 68, 0.25); }
+.mooncard svg { flex: none; }
+.moontext { display: flex; flex-direction: column; gap: 3px; font-size: 13.5px; line-height: 1.4; }
+.moonname { font-weight: 700; font-size: 16px; color: #FFE3A6; }
+.moonmeans { color: #F8C9DD; }
+.moonguide { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 6px; background: linear-gradient(135deg, #3B1730, #5C2244); border-radius: 18px; padding: 12px; }
+.moonmini { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: #FFF3F8; text-align: center; }
+.moonguide .date { grid-column: 1 / -1; color: #F8C9DD; margin: 4px 0 0; text-align: center; }
+.readerbody .mooncards { margin: 0 0 18px; white-space: normal; }
