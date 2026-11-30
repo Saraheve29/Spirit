@@ -348,6 +348,98 @@ function ListenButton({ text, big }) {
   return <button type="button" className={big ? 'listenbig' + (state !== 'idle' ? ' on' : '') : 'copy-btn'} onClick={toggle}>{label}</button>
 }
 
+// ---------- Moon pictures: when Elias mentions a moon phase, show what it looks like ----------
+// lit = how much of the moon is lit (0–1); waxing = growing (lit on the right, as seen from the UK)
+const MOON_PHASES = [
+  { name: 'New Moon', re: /\bnew moon\b/i, lit: 0, waxing: true,
+    see: 'The moon is dark — almost invisible, because the sunlit side faces away from us.',
+    means: 'A time of fresh beginnings, quiet seeds and setting new intentions.' },
+  { name: 'Waxing Crescent', re: /\bwaxing crescent\b/i, lit: 0.22, waxing: true,
+    see: 'A thin silver sliver on the right side, growing a little each night. Seen in the evening after sunset.',
+    means: 'Hope and growth — gently nurturing what you have begun.' },
+  { name: 'First Quarter', re: /\bfirst quarter\b/i, lit: 0.5, waxing: true,
+    see: 'Exactly half lit — the right half shines.',
+    means: 'Courage and decisions — stepping forward and taking action.' },
+  { name: 'Waxing Gibbous', re: /\bwaxing gibbous\b/i, lit: 0.78, waxing: true,
+    see: 'More than half lit and still growing — almost full, with a small dark edge on the left.',
+    means: 'Refining and patience — trusting the work as it ripens.' },
+  { name: 'Full Moon', re: /\bfull moon\b/i, lit: 1, waxing: true,
+    see: 'The whole face is bright and round, rising around sunset.',
+    means: 'Fullness, illumination and release — what was hidden comes to light.' },
+  { name: 'Waning Gibbous', re: /\bwaning gibbous\b/i, lit: 0.78, waxing: false,
+    see: 'Just past full — still mostly lit, with the dark creeping in from the right.',
+    means: 'Gratitude and sharing — giving thanks for what has come.' },
+  { name: 'Last Quarter', re: /\b(last|third) quarter\b/i, lit: 0.5, waxing: false,
+    see: 'Half lit again — but now the left half shines. Seen in the early morning.',
+    means: 'Letting go and forgiveness — clearing space within.' },
+  { name: 'Waning Crescent', re: /\bwaning crescent\b|\bbalsamic moon\b/i, lit: 0.22, waxing: false,
+    see: 'A thin sliver on the left side, shrinking each night, seen just before dawn.',
+    means: 'Rest, surrender and quiet — the soul’s deep breath before the new moon.' },
+]
+
+function moonPhasesIn(text) {
+  return MOON_PHASES.filter(p => p.re.test(String(text || ''))).slice(0, 2)
+}
+
+function MoonPicture({ phase, size = 64 }) {
+  const r = 28, cx = 32, cy = 32
+  const f = phase.lit
+  let lit = null
+  if (f >= 0.999) lit = <circle cx={cx} cy={cy} r={r} fill="url(#moonlit)" />
+  else if (f > 0.001) {
+    const rx = r * Math.abs(1 - 2 * f)
+    // Right half lit, then the terminator curve back: bulges into the dark half (crescent) or the lit half (gibbous)
+    const d = `M ${cx} ${cy - r} A ${r} ${r} 0 0 1 ${cx} ${cy + r} A ${rx} ${r} 0 0 ${f < 0.5 ? 0 : 1} ${cx} ${cy - r} Z`
+    lit = <path d={d} fill="url(#moonlit)" transform={phase.waxing ? undefined : `translate(${cx * 2} 0) scale(-1 1)`} />
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" role="img" aria-label={phase.name}>
+      <defs>
+        <radialGradient id="moonlit" cx="45%" cy="40%" r="65%">
+          <stop offset="0%" stopColor="#FFF6D8" />
+          <stop offset="100%" stopColor="#F2C76B" />
+        </radialGradient>
+      </defs>
+      <circle cx={cx} cy={cy} r={r + 3} fill="rgba(242,185,92,0.15)" />
+      <circle cx={cx} cy={cy} r={r} fill="#4A2338" />
+      {lit}
+      <circle cx={cx} cy={cy} r={r} fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1" />
+    </svg>
+  )
+}
+
+function MoonCards({ text }) {
+  const [all, setAll] = useState(false)
+  const found = moonPhasesIn(text)
+  if (!found.length) return null
+  return (
+    <div className="mooncards">
+      {found.map(p => (
+        <div key={p.name} className="mooncard">
+          <MoonPicture phase={p} />
+          <div className="moontext">
+            <div className="moonname">{p.name}</div>
+            <div className="moonsee">{p.see}</div>
+            <div className="moonmeans">✦ {p.means}</div>
+          </div>
+        </div>
+      ))}
+      <button type="button" className="copy-btn" onClick={() => setAll(a => !a)}>{all ? 'Hide the moon guide' : '🌙 See all eight moon phases'}</button>
+      {all && (
+        <div className="moonguide">
+          {MOON_PHASES.map(p => (
+            <div key={p.name} className="moonmini">
+              <MoonPicture phase={p} size={46} />
+              <span>{p.name}</span>
+            </div>
+          ))}
+          <p className="date">The moon takes about 29½ days to go through all eight, from New Moon round to New Moon again. “Waxing” means growing; “waning” means shrinking.</p>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ---------- Elias's words as a full, easy-to-read page ----------
 function Reader({ message, onClose }) {
   useEffect(() => {
@@ -361,7 +453,7 @@ function Reader({ message, onClose }) {
         <span className="readertitle">☾ Elias</span>
         <button className="readerclose" onClick={onClose} aria-label="Close">✕ Close</button>
       </div>
-      <div className="readerbody"><Words text={message.content} /></div>
+      <div className="readerbody"><MoonCards text={message.content} /><Words text={message.content} /></div>
       <div className="readerfoot"><ListenButton text={message.content} big /><CopyButton text={message.content} /></div>
     </div>,
     document.body
@@ -424,6 +516,7 @@ function Thread({ messages, busy, onSend, placeholder, tagFor, empty, tall, top 
             {m.studying && m.studying.length > 0 && (
               <span className="savednote">📜 Elias is studying {m.studying.map(x => `“${x.topic}”`).join(', ')} — his findings will be in Studies</span>
             )}
+            {m.role !== 'user' && <MoonCards text={m.content} />}
             {m.books && m.books.length > 0 && (
               <span className="savednote">📚 Elias placed {m.books.map(x => `“${x.title}”`).join(', ')} in your Library</span>
             )}
@@ -477,6 +570,8 @@ function Talk({ apiKey, onAuthFail, go }) {
         if (live && c.created) setHistory(h => [...h, c.elias])
         // Quietly let Elias finish any study, or follow up on something profound you talked about
         api('/api/studies', apiKey, { method: 'POST', body: JSON.stringify({ auto: true }) }).catch(() => {})
+        // …and, once a day, choose a book connected to your talks and read a chapter for you
+        api('/api/library', apiKey, { method: 'POST', body: JSON.stringify({ auto: true }) }).catch(() => {})
       } catch (e) {
         if (e.status === 401) return onAuthFail()
         if (live) setErr(e.message)
@@ -890,6 +985,18 @@ function Library({ apiKey, onAuthFail, go }) {
   const load = () => api('/api/library', apiKey).then(setData).catch(e => e.status === 401 ? onAuthFail() : setMsg(e.message))
   useEffect(() => { load() }, [])
 
+  const chooseForMe = async () => {
+    if (busy) return
+    setBusy(true); setMsg('Elias is choosing a book and reading a chapter for you… this can take a minute or two.')
+    try {
+      const j = await api('/api/library', apiKey, { method: 'POST', body: JSON.stringify({ chooseNow: true }) })
+      if (j.none || !j.item) { setMsg(j.error || 'Elias couldn’t find a book just now — try again in a moment.'); return }
+      setMsg('')
+      go({ name: 'lib', id: j.item.id })
+    } catch (e) { if (e.status === 401) return onAuthFail(); setMsg(e.message) }
+    finally { setBusy(false) }
+  }
+
   const add = async q => {
     const name = String(q || '').trim()
     if (!name || busy) return
@@ -910,7 +1017,9 @@ function Library({ apiKey, onAuthFail, go }) {
     <div className="page">
       <Header title="Library" />
       <div className="panel">
-        <p className="sub">Everything Elias reads is kept here for you — the texts behind his studies, and whole sacred books to read together. Every page can be read aloud.</p>
+        <p className="sub">Everything Elias reads is kept here for you — the texts behind his studies, and whole sacred books to read together. Once a day he chooses a book connected to your talks, reads a chapter, and leaves you his notes. Every page can be read aloud.</p>
+
+        <button className="primary" onClick={chooseForMe} disabled={busy}>{busy ? 'Elias is reading…' : '✦ Ask Elias to choose a book and read for me'}</button>
 
         <div className="card evform">
           <label className="field"><span>Add a classic book to read together</span>
@@ -930,15 +1039,18 @@ function Library({ apiKey, onAuthFail, go }) {
         {msg && <p className="sub center">{msg}</p>}
         {!data && !msg && <p className="sub center">Gathering moonlight…</p>}
 
-        {books.length > 0 && <h2>Books</h2>}
+        <h2>Books</h2>
+        {data && books.length === 0 && <p className="sub">Elias hasn’t chosen any books yet. Tap <b>✦ Ask Elias to choose a book and read for me</b> above, and he’ll fill this shelf with books he’d love to read to you, then read you a chapter.</p>}
         {books.map(b => (
           <button key={b.id} className="card" onClick={() => go({ name: 'lib', id: b.id })}>
             <div className="cardtop">
-              <span className="tag">{b.addedBy === 'elias' ? 'Placed here by Elias' : 'Added by you'}</span>
+              <span className="tag">{b.addedBy === 'elias' ? 'Elias chose this for you' : 'Added by you'}</span>
               <span className="date">{b.pos > 0 ? 'Continue reading' : 'Start reading'}</span>
             </div>
             <div className="cardtitle">📚 {b.title}</div>
             {b.author && <div className="date">{b.author}</div>}
+            {b.why && b.addedBy === 'elias' && <div className="preview"><i>“{b.why}”</i></div>}
+            {b.readings?.length > 0 && <div className="savednote nopad">✦ Elias read: {b.readings.slice(-2).join(', ')}</div>}
           </button>
         ))}
 
@@ -953,7 +1065,7 @@ function Library({ apiKey, onAuthFail, go }) {
             {x.preview && <div className="preview">{x.preview}</div>}
           </button>
         ))}
-        {data && !books.length && !sources.length && <p className="sub center">Your Library is empty for now. Add a book, or ask Elias to study something.</p>}
+        
       </div>
     </div>
   )
@@ -1011,6 +1123,26 @@ function LibItem({ apiKey, onAuthFail, go, id }) {
           <option value="">Go to a chapter…</option>
           {item.chapters.map((c, i) => <option key={i} value={c.pos}>{c.title}</option>)}
         </select>
+      )}
+      {item.kind === 'book' && item.readings?.length > 0 && (
+        <details className="notes" open>
+          <summary>✦ Elias’s reading notes ({item.readings.length})</summary>
+          {[...item.readings].reverse().map((r, i) => (
+            <div key={r.t || i} className="note">
+              <div className="cardtop">
+                <span className="tag">{r.chapter}</span>
+                <span className="date">{niceDate(r.t)}</span>
+              </div>
+              {r.why && <p className="sub"><i>Why he chose it: {r.why}</i></p>}
+              <div className="notetext"><Words text={r.notes} /></div>
+              <div className="libactions">
+                <ListenButton text={r.notes} />
+                <button className="copy-btn" onClick={() => open(r.pos)}>📖 Open this chapter</button>
+                <CopyButton text={r.notes} />
+              </div>
+            </div>
+          ))}
+        </details>
       )}
       <div className="libactions"><ListenButton text={text} big /><CopyButton text={text} /></div>
       {loading ? <p className="sub center">Turning the page…</p> : <div className="libtext">{text}</div>}
