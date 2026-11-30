@@ -1,12 +1,14 @@
 // Sarah's Library — what Elias read, and whole classic books to read together.
 import { authed, readBody, askModel, systemPrompt, cut } from './_lib.js'
 import { loadLibrary, getItem, saveItem, removeItem, addBook, loadBookText, findChapters, bookPage, SUGGESTED_BOOKS } from './_library.js'
+import { chooseAndRead } from './_reading.js'
 
 function summary(x) {
   return {
     id: x.id, kind: x.kind, title: x.title, author: x.author || '', t: x.t, addedBy: x.addedBy,
     studyTopic: x.studyTopic || '', studyId: x.studyId || '', why: x.why || '',
     preview: x.kind === 'source' ? cut(x.text, 140) : '', pos: x.pos || 0, talks: Math.floor((x.thread || []).length / 2),
+    readings: (x.readings || []).map(r => r.chapter), lastRead: (x.readings || []).slice(-1)[0]?.t || null,
   }
 }
 
@@ -38,6 +40,13 @@ export default async function handler(req, res) {
 
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
     const body = readBody(req)
+
+    // Elias chooses a book and reads a chapter: quietly once a day when Spirit opens, or when she asks
+    if (body.auto || body.chooseNow) {
+      const done = await chooseAndRead({ force: !!body.chooseNow })
+      if (!done && body.chooseNow) return res.status(200).json({ none: true, error: 'Elias couldn’t find a free book to read just now — please try again in a moment.' })
+      return res.status(200).json(done ? { item: summary(done.book), chapter: done.reading.chapter } : { none: true })
+    }
 
     // Add a book
     if (body.add) {
