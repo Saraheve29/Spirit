@@ -2,6 +2,15 @@
 import { authed, readBody, askModel, systemPrompt, loadEntries, cut } from './_lib.js'
 import { loadHistory } from './chat.js'
 import { loadStudies, getStudy, saveStudy, newStudy, runStudy, removeStudy, maybeFollowUp, recentTalkText } from './_study.js'
+import { getItem } from './_library.js'
+
+// The extended sleep version: about 20 minutes when read aloud, written in four parts
+const SLEEP_PARTS = [
+  'Part 1 of 4 — the opening. Welcome her gently as she settles down to rest. Slowly set the scene for the subject, and begin the teaching from its very beginning: where it comes from and what it is.',
+  'Part 2 of 4 — the heart of the teaching. Go slowly and deeply through what you learned, one idea at a time, with gentle imagery.',
+  'Part 3 of 4 — the deeper meaning. Share the most beautiful passages and ideas, and how they speak to her soul and her path.',
+  'Part 4 of 4 — the ending. Draw everything together into your conclusion, slower and softer, and close with a peaceful blessing and a gentle goodnight as she drifts to sleep.',
+]
 
 function summary(s) {
   return { id: s.id, topic: s.topic, why: s.why, status: s.status, t: s.t, finished: s.finished || null, preview: cut(s.thread?.[0]?.content?.replace(/^#+\s.*$/gm, '').trim() || '', 140) }
@@ -46,6 +55,40 @@ export default async function handler(req, res) {
       if (!study) return res.status(404).json({ error: 'Study not found' })
       if (study.status === 'done') return res.status(200).json({ study })
       return res.status(200).json({ study: await runStudy(study) })
+    }
+
+    // Write one part of the extended sleep version
+    if (body.extend) {
+      const study = await getStudy(body.extend)
+      if (!study) return res.status(404).json({ error: 'Study not found' })
+      const part = Math.min(4, Math.max(1, Number(body.part) || 1))
+      const sofar = part === 1 ? [] : (study.sleep?.parts || []).slice(0, part - 1)
+      const readings = []
+      for (const r of study.readings || []) {
+        const it = r?.id ? await getItem(r.id) : null
+        if (it?.text) readings.push(`=== ${it.title} ===\n${cut(it.text, 3500)}`)
+      }
+      const taught = study.thread.filter(m => m.role === 'assistant').map(m => m.content).join('\n\n')
+      const system = await systemPrompt([
+        `You are making a long, slow, spoken version of your study "${study.topic}" for Sarah to listen to as she falls asleep. It will be read aloud in your voice.`,
+      ])
+      const text = await askModel([
+        { role: 'system', content: system },
+        {
+          role: 'user',
+          content: `What you wrote for her in this study:\n${cut(taught, 9000)}\n\n${readings.length ? `What you read for it:\n${readings.join('\n\n')}\n\n` : ''}${sofar.length ? `The parts you have already spoken (carry on smoothly from where you left off — don't repeat them):\n...${cut(sofar.join('\n\n').slice(-2500), 2500)}\n\n` : ''}Now write ${SLEEP_PARTS[part - 1]}
+
+How to write it:
+- About 900 to 1,000 words, so the whole sleep version lasts around 20 minutes.
+- Calm, slow, soothing and warm, like a quiet voice beside her in the dark. Gentle rhythm, unhurried sentences, room to breathe.
+- Plain flowing spoken words only: no headings, no lists, no symbols, no questions for her to answer.
+- Teach real substance from the study and what you read, in your voice of faith. Never invent quotes or facts.`,
+        },
+      ], { maxTokens: 2200, temperature: 0.75 })
+      const parts = [...sofar, text.replace(/^#+.*$/gm, '').trim()]
+      study.sleep = { parts, done: parts.length >= 4, t: Date.now() }
+      await saveStudy(study)
+      return res.status(200).json({ study })
     }
 
     // Ask Elias to wrap up an older study with a conclusion
