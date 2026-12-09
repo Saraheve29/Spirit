@@ -16,7 +16,7 @@
       "maxDuration": 30
     },
     "api/studies.js": {
-      "maxDuration": 90
+      "maxDuration": 180
     },
     "api/evidence.js": {
       "maxDuration": 30
