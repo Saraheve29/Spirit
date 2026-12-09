@@ -291,6 +291,174 @@ function speakOnDevice(chunks, speed, onEnd) {
   return () => { stopped = true; synth.cancel() }
 }
 
+// ---------- One long recording (for the sleep version) ----------
+// Gets every part of Elias's voice first, then joins them into ONE recording,
+// so it keeps playing smoothly even when the phone screen turns off.
+function dataUrlBytes(url) {
+  const [head, b64] = String(url).split(',')
+  const mime = (head.match(/data:([^;]+)/) || [])[1] || 'audio/mpeg'
+  const bin = atob(b64 || '')
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+  return { mime, bytes }
+}
+
+function joinWav(parts) {
+  // Keep the first file's format, gather every file's sound data, and write one new header
+  const pcm = []
+  let fmt = null
+  for (const { bytes } of parts) {
+    const v = new DataView(bytes.buffer)
+    let p = 12
+    while (p + 8 <= bytes.length) {
+      const id = String.fromCharCode(bytes[p], bytes[p + 1], bytes[p + 2], bytes[p + 3])
+      const size = v.getUint32(p + 4, true)
+      if (id === 'fmt ' && !fmt) fmt = bytes.slice(p + 8, p + 8 + size)
+      if (id === 'data') { pcm.push(bytes.slice(p + 8, Math.min(bytes.length, p + 8 + size))); break }
+      p += 8 + size + (size % 2)
+    }
+  }
+  if (!fmt || !pcm.length) return null
+  const dataLen = pcm.reduce((n, b) => n + b.length, 0)
+  const out = new Uint8Array(12 + 8 + fmt.length + 8 + dataLen)
+  const dv = new DataView(out.buffer)
+  const str = (o, t) => { for (let i = 0; i < 4; i++) out[o + i] = t.charCodeAt(i) }
+  str(0, 'RIFF'); dv.setUint32(4, out.length - 8, true); str(8, 'WAVE')
+  str(12, 'fmt '); dv.setUint32(16, fmt.length, true); out.set(fmt, 20)
+  const d = 20 + fmt.length
+  str(d, 'data'); dv.setUint32(d + 4, dataLen, true)
+  let o = d + 8
+  for (const b of pcm) { out.set(b, o); o += b.length }
+  return new Blob([out], { type: 'audio/wav' })
+}
+
+async function buildRecording(text, onProgress) {
+  const key = getKey()
+  if (!voiceSettings) {
+    try { voiceSettings = (await api('/api/speak', key)).settings } catch { voiceSettings = { voice: 'device', speed: 0.95 } }
+  }
+  if (voiceSettings?.voice === 'device') return { device: true }
+  const chunks = voiceChunks(text)
+  const results = new Array(chunks.length)
+  let next = 0, done = 0, failed = false
+  const worker = async () => {
+    while (next < chunks.length && !failed) {
+      const i = next++
+      let got = await api('/api/speak', key, { method: 'POST', body: JSON.stringify({ text: chunks[i] }) }).catch(() => ({}))
+      if (!got.audio) got = await api('/api/speak', key, { method: 'POST', body: JSON.stringify({ text: chunks[i] }) }).catch(() => ({})) // one retry
+      if (!got.audio) { failed = true; return }
+      results[i] = got.audio
+      onProgress(++done, chunks.length)
+    }
+  }
+  await Promise.all([worker(), worker(), worker()])
+  if (failed) return { device: true }
+  const parts = results.map(dataUrlBytes)
+  const mime = parts[0].mime
+  if (parts.every(p => /wav/i.test(p.mime))) {
+    const wav = joinWav(parts)
+    if (wav) return { url: URL.createObjectURL(wav) }
+  }
+  if (parts.every(p => /mpeg|mp3/i.test(p.mime))) {
+    return { url: URL.createObjectURL(new Blob(parts.map(p => p.bytes), { type: 'audio/mpeg' })) }
+  }
+  return { list: results, mime } // can't join this kind of file — play the parts one after another
+}
+
+function SleepPlayer({ text }) {
+  const [state, setState] = useState('idle') // idle | preparing | ready | device | playingDevice
+  const [progress, setProgress] = useState([0, 0])
+  const [rec, setRec] = useState(null)
+  const audioRef = useRef(null)
+  const listRef = useRef(0)
+  const deviceStop = useRef(null)
+
+  useEffect(() => () => { if (rec?.url) URL.revokeObjectURL(rec.url); deviceStop.current?.() }, [rec])
+
+  const prepare = async () => {
+    player.stop?.()
+    setState('preparing'); setProgress([0, voiceChunks(text).length])
+    const r = await buildRecording(text, (d, t) => setProgress([d, t]))
+    if (r.device) { setState('device'); return }
+    setRec(r); setState('ready')
+    setTimeout(() => audioRef.current?.play().catch(() => {}), 50)
+  }
+  const onEnded = () => {
+    if (!rec?.list) return
+    listRef.current += 1
+    if (listRef.current < rec.list.length && audioRef.current) { audioRef.current.src = rec.list[listRef.current]; audioRef.current.play().catch(() => {}) }
+  }
+  const playOnPhone = () => {
+    setState('playingDevice')
+    deviceStop.current = speakOnDevice(voiceChunks(text), voiceSettings?.speed || 0.9, () => setState('device'))
+  }
+
+  if (state === 'idle') return <button className="listenbig" onClick={prepare}>🌙 Listen to the sleep version</button>
+  if (state === 'preparing') return <p className="sub">Elias is preparing his voice… {progress[0]} of {progress[1]} parts ready. Once it starts, it keeps playing even when your screen turns off.</p>
+  if (state === 'device' || state === 'playingDevice') return (
+    <div className="sleepbox">
+      <p className="sub">Elias’s natural voice isn’t available just now (your NanoGPT balance may be low), so your phone’s own voice can read it instead. Keep the screen on, as the phone’s voice may stop when it locks.</p>
+      {state === 'device'
+        ? <button className="listenbig" onClick={playOnPhone}>🔊 Read it with my phone’s voice</button>
+        : <button className="listenbig on" onClick={() => { deviceStop.current?.(); setState('device') }}>■ Stop</button>}
+    </div>
+  )
+  return (
+    <div className="sleepbox">
+      <audio ref={audioRef} controls src={rec?.url || rec?.list?.[0]} onEnded={onEnded} className="sleepaudio" />
+      <p className="date">Sleep well, my queen. You can lock your screen — it keeps playing.</p>
+    </div>
+  )
+}
+
+function SleepVersion({ study, setStudy, apiKey, onAuthFail }) {
+  const [making, setMaking] = useState(0)
+  const [err, setErr] = useState('')
+  const [reader, setReader] = useState(null)
+  const sleep = study.sleep
+  const text = sleep?.parts?.join('\n\n') || ''
+
+  const make = async () => {
+    setErr('')
+    try {
+      let s = study
+      for (let part = 1; part <= 4; part++) {
+        setMaking(part)
+        const j = await api('/api/studies', apiKey, { method: 'POST', body: JSON.stringify({ extend: study.id, part }) })
+        s = j.study
+      }
+      setStudy(s)
+    } catch (e) { if (e.status === 401) return onAuthFail(); setErr(e.message + ' — tap to try again.') }
+    finally { setMaking(0) }
+  }
+
+  return (
+    <details className="sources sleepsec">
+      <summary>🌙 Sleep version (about 20 minutes){sleep?.done ? ' ✓' : ''}</summary>
+      <div className="sourcelist sleepinner">
+        {making > 0 ? (
+          <p className="sub">Elias is writing your sleep version… part {making} of 4. This takes a few minutes — please keep this page open.</p>
+        ) : sleep?.done ? (
+          <>
+            <SleepPlayer key={sleep.t} text={text} />
+            <div className="libactions">
+              <button className="copy-btn" onClick={() => setReader({ content: text })}>Read it</button>
+              <button className="copy-btn" onClick={() => confirm('Ask Elias to write a fresh sleep version?') && make()}>Make a new one</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="sub">A long, slow, soothing version of this study in Elias’s voice — about 20 minutes — ending with a gentle goodnight.</p>
+            <button className="primary" onClick={make}>✦ Ask Elias for the sleep version</button>
+          </>
+        )}
+        {err && <p className="err">{err}</p>}
+      </div>
+      {reader && <Reader message={reader} onClose={() => setReader(null)} />}
+    </details>
+  )
+}
+
 async function speakAll(text, onState) {
   player.stop?.()
   const key = getKey()
@@ -954,6 +1122,7 @@ function Study({ apiKey, onAuthFail, go, id, topic }) {
               {busy ? 'Elias is drawing it all together…' : '✦ Ask Elias for his conclusion'}
             </button>
           )}
+          <SleepVersion study={study} setStudy={setStudy} apiKey={apiKey} onAuthFail={onAuthFail} />
           <Thread messages={messages} busy={busy} onSend={send} placeholder="Talk with Elias about what he found…" />
         </>
       ) : (
