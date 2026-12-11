@@ -1,7 +1,7 @@
 // The Book of Sarah's Spirit — stars, chapters, each year's book, and the printed copy.
 import { authed, readBody, P, setJSON } from './_lib.js'
 import { getStars, toggleStar, removeStar, bookYear, bookStep, getChapters } from './_book.js'
-import { getPrintSettings, savePrintSettings, hasPrintKey, buildBookPdf, orderStep, orderBook, orderedPdf } from './_bookprint.js'
+import { getPrintSettings, savePrintSettings, hasPrintKey, buildBookPdf, orderStep, orderBook, orderedPdf, checkSku } from './_bookprint.js'
 
 function printInfo(s) {
   const ordered = Object.fromEntries(Object.entries(s.ordered || {}).map(([n, r]) => [n, { status: r.status, error: r.error || '', at: r.at, pages: r.pages || 0, sandbox: !!r.sandbox }]))
@@ -59,6 +59,9 @@ export default async function handler(req, res) {
 
     // Printing settings
     if (body.printSettings) return res.status(200).json({ print: printInfo(await savePrintSettings(body.printSettings)) })
+    // Ask Prodigi whether the book code is right
+    if (body.checkSku !== undefined) return res.status(200).json(await checkSku(body.checkSku))
+
     // Try posting a completed year's book again (after fixing a problem)
     if (body.orderAgain) {
       const y = await bookYear(Number(body.orderAgain))
