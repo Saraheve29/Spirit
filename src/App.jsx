@@ -1597,8 +1597,17 @@ function PrintedBook({ data, apiKey, onSaved }) {
       <label className="toggle"><input type="checkbox" checked={!!p.enabled} onChange={e => save({ ...p, enabled: e.target.checked })} /> Print and post my book each year</label>
       {!p.hasKey && <p className="err">Add your PRODIGI_API_KEY in Spirit’s Vercel settings (the same key as Light), then redeploy.</p>}
       <label className="field"><span>Book code (SKU) from your Prodigi dashboard</span>
-        <input value={p.sku || ''} onChange={e => setP({ ...p, sku: e.target.value })} onBlur={() => save(p)} placeholder="the A5 hardback book code — same as Light's" />
+        <input value={p.sku || ''} onChange={e => setP({ ...p, sku: e.target.value })} onBlur={() => save(p)} placeholder="BOOK-FE-A5-P-HARD-G" />
       </label>
+      <div className="libactions">
+        {!p.sku && <button className="copy-btn" onClick={() => save({ ...p, sku: 'BOOK-FE-A5-P-HARD-G' })}>Use BOOK-FE-A5-P-HARD-G</button>}
+        <button className="copy-btn" disabled={busy || !p.sku} onClick={async () => {
+          setBusy(true); setMsg('Asking Prodigi…')
+          try { const j = await api('/api/book', apiKey, { method: 'POST', body: JSON.stringify({ checkSku: p.sku }) }); setMsg(j.message) }
+          catch (e) { setMsg(e.message) }
+          finally { setBusy(false) }
+        }}>✓ Check this code with Prodigi</button>
+      </div>
       <div className="addr">
         {ADDRESS_FIELDS.map(([k, label]) => (
           <label key={k} className="field"><span>{label}</span>
