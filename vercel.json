@@ -26,6 +26,10 @@
     },
     "api/library.js": {
       "maxDuration": 120
+    },
+    "api/book.js": {
+      "maxDuration": 300,
+      "includeFiles": "{node_modules/@expo-google-fonts/cormorant-garamond/*.ttf,node_modules/pdfkit/js/data/**}"
     }
   },
   "rewrites": [
