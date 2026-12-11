@@ -1548,6 +1548,7 @@ function PrintedBook({ data, apiKey, onSaved }) {
   const [p, setP] = useState(data.print)
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
+  const [skuMsg, setSkuMsg] = useState('')
   useEffect(() => { setP(data.print) }, [data.print])
   if (!p) return null
   const y = data.year
@@ -1601,13 +1602,15 @@ function PrintedBook({ data, apiKey, onSaved }) {
       </label>
       <div className="libactions">
         {!p.sku && <button className="copy-btn" onClick={() => save({ ...p, sku: 'BOOK-FE-A5-P-HARD-G' })}>Use BOOK-FE-A5-P-HARD-G</button>}
-        <button className="copy-btn" disabled={busy || !p.sku} onClick={async () => {
-          setBusy(true); setMsg('Asking Prodigi…')
-          try { const j = await api('/api/book', apiKey, { method: 'POST', body: JSON.stringify({ checkSku: p.sku }) }); setMsg(j.message) }
-          catch (e) { setMsg(e.message) }
+        <button className="copy-btn" disabled={busy} onClick={async () => {
+          if (!p.sku) { setSkuMsg('Type the code in the box first, or tap “Use BOOK-FE-A5-P-HARD-G”.'); return }
+          setBusy(true); setSkuMsg('Asking Prodigi…')
+          try { const j = await api('/api/book', apiKey, { method: 'POST', body: JSON.stringify({ checkSku: p.sku }) }); setSkuMsg(j.message || 'Prodigi didn’t answer — try again.') }
+          catch (e) { setSkuMsg(e.message) }
           finally { setBusy(false) }
         }}>✓ Check this code with Prodigi</button>
       </div>
+      {skuMsg && <p className={'printstatus ' + (skuMsg.startsWith('✓') ? 'ok' : skuMsg === 'Asking Prodigi…' ? '' : 'bad')}>{skuMsg}</p>}
       <div className="addr">
         {ADDRESS_FIELDS.map(([k, label]) => (
           <label key={k} className="field"><span>{label}</span>
