@@ -54,6 +54,20 @@ async function prodigiBase() {
   return LIVE
 }
 
+// Ask Prodigi whether a product code (SKU) is real, and what it is
+export async function checkSku(sku) {
+  const code = String(sku || '').trim()
+  if (!code) return { ok: false, message: 'Type a code first.' }
+  if (!KEY) return { ok: false, message: 'Add PRODIGI_API_KEY in Spirit’s Vercel settings first, then redeploy — Spirit needs it to ask Prodigi.' }
+  const r = await fetch(`${await prodigiBase()}/products/${encodeURIComponent(code)}`, { headers: { 'X-API-Key': KEY } }).catch(() => null)
+  if (!r) return { ok: false, message: 'Couldn’t reach Prodigi just now — try again in a moment.' }
+  if (r.status === 401 || r.status === 403) return { ok: false, message: 'Prodigi didn’t accept the key. Copy it again from your Prodigi dashboard into PRODIGI_API_KEY in Spirit’s Vercel settings, then redeploy.' }
+  const d = await r.json().catch(() => ({}))
+  if (r.status === 404 || !d.product) return { ok: false, message: `Prodigi doesn’t know the code “${code}”. Check the spelling, or try BOOK-FE-A5-P-HARD-G.` }
+  const p = d.product
+  return { ok: true, message: `✓ Prodigi knows this code: ${p.description || p.sku}${base === SANDBOX ? ' (test/sandbox key)' : ''}.` }
+}
+
 // ---------- The book as a PDF ----------
 const MM = 72 / 25.4
 const W = 148 * MM, H = 210 * MM // A5 portrait
