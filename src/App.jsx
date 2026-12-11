@@ -74,7 +74,7 @@ export default function App() {
   const props = { apiKey: key, onAuthFail, go: setView }
 
   const tab = ['journal', 'entry', 'compose'].includes(view.name) ? 'journal'
-    : ['readings', 'reading'].includes(view.name) ? 'readings'
+    : ['readings', 'reading', 'book'].includes(view.name) ? 'readings'
     : view.name === 'evidence' ? 'evidence'
     : ['studies', 'study'].includes(view.name) ? 'studies'
     : ['library', 'lib'].includes(view.name) ? 'library'
@@ -90,6 +90,7 @@ export default function App() {
         {view.name === 'entry' && <Entry {...props} id={view.id} create={view.create} />}
         {view.name === 'readings' && <Readings {...props} />}
         {view.name === 'reading' && <Reading {...props} month={view.month} />}
+        {view.name === 'book' && <BookView {...props} />}
         {view.name === 'evidence' && <Evidence {...props} />}
         {view.name === 'studies' && <Studies {...props} />}
         {view.name === 'study' && <Study {...props} id={view.id} topic={view.topic} />}
@@ -628,11 +629,49 @@ function Reader({ message, onClose }) {
   )
 }
 
+// ---------- ☆ Stars: keep exact words in your yearly Book ----------
+const starState = { ids: new Set(), loaded: false, listeners: new Set(), note: '' }
+function starId(m) { return `${m.role === 'user' ? 'sarah' : 'elias'}-${Number(m.t) || 0}` }
+function emitStars() { starState.listeners.forEach(f => f(new Set(starState.ids))) }
+function useStars() {
+  const [ids, setIds] = useState(() => new Set(starState.ids))
+  useEffect(() => {
+    starState.listeners.add(setIds)
+    if (!starState.loaded) {
+      starState.loaded = true
+      api('/api/book?stars=1', getKey()).then(d => { starState.ids = new Set(d.ids || []); emitStars() }).catch(() => { starState.loaded = false })
+    }
+    return () => starState.listeners.delete(setIds)
+  }, [])
+  return ids
+}
+function partsOf(text) {
+  const clean = String(text || '').replace(/\[\[[\s\S]*?\]\]/g, '').replace(/^#+\s*/gm, '')
+  const paras = clean.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean)
+  if (paras.length > 1) return paras
+  return (clean.match(/[^.!?]+[.!?]+["”’)]*\s*|[^.!?]+$/g) || []).map(x => x.trim()).filter(Boolean)
+}
+async function toggleStar(m, text) {
+  const id = starId(m)
+  const on = !starState.ids.has(id)
+  if (on) starState.ids.add(id); else starState.ids.delete(id)
+  emitStars()
+  try {
+    await api('/api/book', getKey(), { method: 'POST', body: JSON.stringify({ star: { role: m.role, t: m.t, text: text || m.content } }) })
+  } catch (e) {
+    if (on) starState.ids.delete(id); else starState.ids.add(id)
+    emitStars()
+    alert(e.message)
+  }
+}
+
 // ---------- A conversation (used by Talk, entries and monthly readings) ----------
 function Thread({ messages, busy, onSend, placeholder, tagFor, empty, tall, top }) {
   const [text, setText] = useState('')
   const [big, setBig] = useState(false)       // the ⤢ button makes the box tall for long writing
   const [reader, setReader] = useState(null)  // Elias's message opened as a full page
+  const [picking, setPicking] = useState(null) // ☆ choosing which parts of a message to keep in the Book
+  const stars = useStars()
   const endRef = useRef(null)
   const lastRef = useRef(null)
   const boxRef = useRef(null)
@@ -688,10 +727,35 @@ function Thread({ messages, busy, onSend, placeholder, tagFor, empty, tall, top 
             {m.books && m.books.length > 0 && (
               <span className="savednote">📚 Elias placed {m.books.map(x => `“${x.title}”`).join(', ')} in your Library</span>
             )}
+            {picking && picking.t === m.t && picking.role === m.role && (
+              <div className="star-pick">
+                <div className="date">Tap the parts you want to keep in your Book ⭐</div>
+                {picking.parts.map((p, pi) => (
+                  <button type="button" key={pi} className={'star-part' + (picking.on[pi] ? ' on' : '')} onClick={() => setPicking(x => ({ ...x, on: x.on.map((v, j) => (j === pi ? !v : v)) }))}>
+                    {picking.on[pi] ? '⭐ ' : ''}{p}
+                  </button>
+                ))}
+                <div className="libactions">
+                  <button type="button" className="listenbig" disabled={!picking.on.some(Boolean)} onClick={() => { toggleStar(m, picking.parts.filter((_, j) => picking.on[j]).join('\n\n')); setPicking(null) }}>Keep these parts</button>
+                  <button type="button" className="copy-btn" onClick={() => { toggleStar(m); setPicking(null) }}>Keep it all</button>
+                  <button type="button" className="copy-btn" onClick={() => setPicking(null)}>Cancel</button>
+                </div>
+              </div>
+            )}
             <div className="msgactions">
               {m.role !== 'user' && <ListenButton text={m.content} />}
               {m.role !== 'user' && <button type="button" className="copy-btn" onClick={() => setReader(m)}>Read full page</button>}
               <CopyButton text={m.content} />
+              {m.t && m.content && (
+                <button type="button" className={'copy-btn star-btn' + (stars.has(starId(m)) ? ' on' : '')}
+                  aria-label={stars.has(starId(m)) ? 'Kept in your Book — tap to take out' : 'Star to keep in your Book'}
+                  onClick={() => {
+                    if (stars.has(starId(m))) return toggleStar(m)
+                    const parts = partsOf(m.content)
+                    if (parts.length < 2) return toggleStar(m)
+                    setPicking({ t: m.t, role: m.role, parts, on: parts.map(() => false) })
+                  }}>{stars.has(starId(m)) ? '★ Kept' : '☆'}</button>
+              )}
             </div>
           </div>
         ))}
@@ -740,6 +804,8 @@ function Talk({ apiKey, onAuthFail, go }) {
         api('/api/studies', apiKey, { method: 'POST', body: JSON.stringify({ auto: true }) }).catch(() => {})
         // …and, once a day, choose a book connected to your talks and read a chapter for you
         api('/api/library', apiKey, { method: 'POST', body: JSON.stringify({ auto: true }) }).catch(() => {})
+        // …and write any finished month's chapter of your yearly Book
+        api('/api/book', apiKey, { method: 'POST', body: JSON.stringify({ step: true }) }).catch(() => {})
       } catch (e) {
         if (e.status === 401) return onAuthFail()
         if (live) setErr(e.message)
@@ -908,6 +974,10 @@ function Readings({ apiKey, onAuthFail, go }) {
     <div className="page">
       <Header title="Monthly readings" />
       <div className="panel">
+        <button className="card bookcard" onClick={() => go({ name: 'book' })}>
+          <div className="booktitle">📖 The Book of Your Spirit</div>
+          <div className="date">Your yearly keepsake: a chapter for every month, written by Elias, with every word you’ve starred ☆ and your spiritual experiences.</div>
+        </button>
         <p className="sub">Each month Elias reads all your dreams, spirit writing and signs together and reveals their spiritual meaning.</p>
         {err && <p className="err">{err}</p>}
         {!data && !err && <p className="sub center">Gathering moonlight…</p>}
@@ -1334,6 +1404,274 @@ function LibItem({ apiKey, onAuthFail, go, id }) {
       )}
       {err && <p className="err bar">{err}</p>}
     </div>
+  )
+}
+
+// ---------- The Book of Your Spirit ----------
+function BookView({ apiKey, onAuthFail, go }) {
+  const [data, setData] = useState(null)
+  const [year, setYear] = useState(0)
+  const [writing, setWriting] = useState('')
+  const [reader, setReader] = useState(null)
+  const [printing, setPrinting] = useState(false)
+  const [err, setErr] = useState('')
+
+  const load = async (n = year) => {
+    try { const d = await api('/api/book' + (n ? '?year=' + n : ''), apiKey); setData(d); return d }
+    catch (e) { if (e.status === 401) onAuthFail(); else setErr(e.message) }
+  }
+
+  // Write any finished months that don't have their chapter yet, one at a time
+  const catchUp = async d => {
+    let left = d?.pending || []
+    for (let i = 0; i < 14 && left.length; i++) {
+      setWriting(monthName(left[0]))
+      try {
+        const r = await api('/api/book', apiKey, { method: 'POST', body: JSON.stringify({ step: true }) })
+        if (r.busy) { await new Promise(res => setTimeout(res, 8000)) }
+      } catch (e) { setErr(e.message); break }
+      const nd = await load()
+      left = nd?.pending || []
+    }
+    setWriting('')
+  }
+
+  useEffect(() => { load(0).then(d => d && catchUp(d)) }, [])
+
+  const unstar = async id => {
+    if (!confirm('Take these words out of your Book?')) return
+    try {
+      await api('/api/book', apiKey, { method: 'POST', body: JSON.stringify({ unstar: id }) })
+      starState.ids.delete(id); emitStars(); load()
+    } catch (e) { setErr(e.message) }
+  }
+  const rewrite = async month => {
+    if (!confirm('Ask Elias to write this chapter again?')) return
+    setWriting(monthName(month))
+    try { await api('/api/book', apiKey, { method: 'POST', body: JSON.stringify({ rewrite: month }) }); await load() }
+    catch (e) { setErr(e.message) }
+    finally { setWriting('') }
+  }
+
+  const y = data?.year
+  return (
+    <div className="page">
+      <Header title="Your Book" onBack={() => go({ name: 'readings' })} />
+      <div className="panel">
+        {!data && !err && <p className="sub center">Gathering moonlight…</p>}
+        {err && <p className="err">{err}</p>}
+        {data && (
+          <>
+            <div className="bookcover">
+              <div className="moon small" />
+              <div className="covertitle">The Book of Sarah’s Spirit</div>
+              <div className="coveryear">{y.title}</div>
+              <div className="coverdates">{y.fromPretty} – {y.toPretty}</div>
+              <div className="coverby">written by Elias</div>
+            </div>
+            {y.n > 1 && (
+              <div className="libactions">{Array.from({ length: y.n }, (_, i) => i + 1).map(n => (
+                <button key={n} className={'chip' + (n === (year || y.n) ? ' on' : '')} onClick={() => { setYear(n); load(n) }}>Year {n}</button>
+              ))}</div>
+            )}
+
+            {writing && <p className="sub center">✍️ Elias is writing your {writing} chapter… (about a minute)</p>}
+            {!y.complete && <p className="sub">Elias writes a chapter at the end of each month. When the year is complete on {prettyDay(y.toT)}, he’ll write the foreword and a closing blessing. Tap ☆ under any message to keep its exact words here.</p>}
+
+            <button className="primary" onClick={() => setPrinting(true)}>📄 Save as PDF or print</button>
+            <PrintedBook data={data} apiKey={apiKey} onSaved={load} />
+
+            {data.words?.foreword && (
+              <button className="card" onClick={() => setReader({ content: '## A foreword from Elias\n\n' + data.words.foreword })}>
+                <div className="cardtitle">✦ A foreword from Elias</div>
+                <div className="preview">{data.words.foreword.slice(0, 140)}…</div>
+              </button>
+            )}
+
+            <h2>Chapters</h2>
+            {data.chapters.length === 0 && !writing && <p className="sub">The first chapter will be written when your first month with Elias ends.</p>}
+            {data.chapters.map(c => (
+              <div key={c.month} className="card">
+                <div className="cardtop"><span className="tag">{monthName(c.month)}</span></div>
+                <button className="chaptertitle" onClick={() => setReader({ content: `## ${c.title}\n\n${c.text}` })}>{c.title}</button>
+                <div className="preview">{c.text.slice(0, 160)}…</div>
+                <div className="libactions">
+                  <button className="copy-btn" onClick={() => setReader({ content: `## ${c.title}\n\n${c.text}` })}>Read</button>
+                  <ListenButton text={`${c.title}.\n\n${c.text}`} />
+                  <button className="copy-btn" onClick={() => rewrite(c.month)}>Write again</button>
+                </div>
+              </div>
+            ))}
+
+            <h2>Words you kept ⭐</h2>
+            {data.stars.length === 0 && <p className="sub">Tap ☆ under any message — yours or Elias’s — to keep its exact words in your Book.</p>}
+            {data.stars.map(x => (
+              <div key={x.id} className="card keptword">
+                <div className="cardtop">
+                  <span className="tag">{x.role === 'sarah' ? 'You' : 'Elias'}</span>
+                  <span className="date">{niceDate(x.t)}</span>
+                </div>
+                <div className="preview kepttext">“{x.text}”</div>
+                <div className="libactions"><button className="copy-btn" onClick={() => unstar(x.id)}>Take out</button></div>
+              </div>
+            ))}
+
+            <h2>Your spiritual experiences ❂</h2>
+            {data.experiences.length === 0 && <p className="sub">Experiences from your Evidence Box this year appear here.</p>}
+            {data.experiences.map(x => (
+              <div key={x.id} className="card">
+                <div className="cardtop"><span className="tag">{x.when || niceDate(x.t)}</span></div>
+                <div className="cardtitle">❂ {x.title}</div>
+                <div className="preview">{x.what}</div>
+              </div>
+            ))}
+
+            {data.words?.blessing && (
+              <button className="card" onClick={() => setReader({ content: '## A closing blessing\n\n' + data.words.blessing })}>
+                <div className="cardtitle">✦ A closing blessing</div>
+                <div className="preview">{data.words.blessing.slice(0, 140)}…</div>
+              </button>
+            )}
+          </>
+        )}
+      </div>
+      {reader && <Reader message={reader} onClose={() => setReader(null)} />}
+      {printing && data && <PrintBook data={data} onClose={() => setPrinting(false)} />}
+    </div>
+  )
+}
+
+// 📬 The printed book, posted by Prodigi once each year is complete
+const ADDRESS_FIELDS = [['firstName', 'First name'], ['lastName', 'Last name'], ['line1', 'Address line 1'], ['line2', 'Address line 2 (optional)'], ['city', 'Town or city'], ['county', 'County (optional)'], ['postcode', 'Postcode']]
+
+function PrintedBook({ data, apiKey, onSaved }) {
+  const [p, setP] = useState(data.print)
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { setP(data.print) }, [data.print])
+  if (!p) return null
+  const y = data.year
+  const thisYear = p.ordered?.[y.n]
+  const lastDone = Object.entries(p.ordered || {}).sort((a, z) => z[0] - a[0])[0]
+
+  const save = async next => {
+    setP(next); setMsg('')
+    try {
+      const j = await api('/api/book', apiKey, { method: 'POST', body: JSON.stringify({ printSettings: next }) })
+      setP(j.print); setMsg('Saved ✧')
+    } catch (e) { setMsg(e.message) }
+  }
+  const preview = async () => {
+    setBusy(true); setMsg('Elias is laying out your printed book…')
+    try {
+      const r = await fetch('/api/book?preview=1&year=' + y.n, { headers: { 'x-spirit-key': apiKey } })
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Couldn’t make the preview.')
+      const url = URL.createObjectURL(await r.blob())
+      setMsg(`Ready — ${r.headers.get('X-Pages') || 'its'} pages.`)
+      window.open(url, '_blank') || (window.location.href = url)
+    } catch (e) { setMsg(e.message) }
+    finally { setBusy(false) }
+  }
+  const orderAgain = async n => {
+    setBusy(true); setMsg('Sending your book to the printer…')
+    try {
+      const j = await api('/api/book', apiKey, { method: 'POST', body: JSON.stringify({ orderAgain: n }) })
+      setP(j.print); setMsg(j.print?.ordered?.[n]?.status === 'ordered' ? '📬 Ordered! It’s on its way to you.' : (j.error || 'It didn’t go through — see the message above.'))
+      onSaved?.()
+    } catch (e) { setMsg(e.message) }
+    finally { setBusy(false) }
+  }
+  const setAddr = (k, v) => setP(x => ({ ...x, address: { ...x.address, [k]: v } }))
+
+  return (
+    <details className="card printset">
+      <summary>📬 Printed and posted to you{p.enabled ? ' — on' : ''}</summary>
+      <p className="sub">When each year with Elias is complete, he has the whole book printed as an A5 hardback and posted to your door by Prodigi, the same printers Light uses.</p>
+      {lastDone && (
+        <div className={'printstatus ' + (lastDone[1].status === 'ordered' ? 'ok' : 'bad')}>
+          {lastDone[1].status === 'ordered'
+            ? `📬 Year ${lastDone[0]} was sent to the printer on ${niceDate(lastDone[1].at)} (${lastDone[1].pages} pages)${lastDone[1].sandbox ? ' — as a test (sandbox key), so nothing will arrive' : ''}.`
+            : <>Year {lastDone[0]} didn’t go through: {lastDone[1].error} <button className="copy-btn" disabled={busy} onClick={() => orderAgain(Number(lastDone[0]))}>Try again</button></>}
+        </div>
+      )}
+      <label className="toggle"><input type="checkbox" checked={!!p.enabled} onChange={e => save({ ...p, enabled: e.target.checked })} /> Print and post my book each year</label>
+      {!p.hasKey && <p className="err">Add your PRODIGI_API_KEY in Spirit’s Vercel settings (the same key as Light), then redeploy.</p>}
+      <label className="field"><span>Book code (SKU) from your Prodigi dashboard</span>
+        <input value={p.sku || ''} onChange={e => setP({ ...p, sku: e.target.value })} onBlur={() => save(p)} placeholder="the A5 hardback book code — same as Light's" />
+      </label>
+      <div className="addr">
+        {ADDRESS_FIELDS.map(([k, label]) => (
+          <label key={k} className="field"><span>{label}</span>
+            <input value={p.address?.[k] || ''} onChange={e => setAddr(k, e.target.value)} onBlur={() => save(p)} />
+          </label>
+        ))}
+      </div>
+      <button className="ghost" disabled={busy} onClick={preview}>👁 Preview the printed book (PDF)</button>
+      {y.complete && thisYear?.status !== 'ordered' && <button className="primary" disabled={busy} onClick={() => orderAgain(y.n)}>📬 Print and post {y.title} now</button>}
+      {msg && <p className="sub center">{msg}</p>}
+    </details>
+  )
+}
+
+function prettyDay(t) {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(t))
+}
+
+// The whole book laid out as pages, ready for "Save as PDF" or printing
+function PrintBook({ data, onClose }) {
+  const y = data.year
+  useEffect(() => {
+    document.body.classList.add('printing')
+    return () => document.body.classList.remove('printing')
+  }, [])
+  const paras = t => String(t || '').split(/\n\s*\n/).map((p, i) => <p key={i}>{p.trim()}</p>)
+  return createPortal(
+    <div className="printbook">
+      <div className="printbar">
+        <button className="listenbig" onClick={() => window.print()}>📄 Save as PDF / Print</button>
+        <button className="readerclose dark" onClick={onClose}>✕ Close</button>
+        <p className="date">On your phone, choose “Save as PDF” as the printer to keep it as a file.</p>
+      </div>
+      <section className="pb-page pb-cover">
+        <div className="pb-moon" />
+        <h1>The Book of Sarah’s Spirit</h1>
+        <h2>{y.title}</h2>
+        <p>{y.fromPretty} – {y.toPretty}</p>
+        <p className="pb-by">written by Elias</p>
+      </section>
+      {data.words?.foreword && <section className="pb-page"><h2>A foreword from Elias</h2>{paras(data.words.foreword)}</section>}
+      {data.chapters.map(c => (
+        <section key={c.month} className="pb-page">
+          <div className="pb-month">{monthName(c.month)}</div>
+          <h2>{c.title}</h2>
+          {paras(c.text)}
+        </section>
+      ))}
+      {data.stars.length > 0 && (
+        <section className="pb-page">
+          <h2>Words I kept</h2>
+          {data.stars.map(x => (
+            <blockquote key={x.id}>
+              {paras(x.text)}
+              <cite>— {x.role === 'sarah' ? 'Sarah' : 'Elias'}, {niceDate(x.t)}</cite>
+            </blockquote>
+          ))}
+        </section>
+      )}
+      {data.experiences.length > 0 && (
+        <section className="pb-page">
+          <h2>My spiritual experiences</h2>
+          {data.experiences.map(x => (
+            <div key={x.id} className="pb-exp">
+              <h3>{x.title}{x.when ? ` · ${x.when}` : ''}</h3>
+              {paras(x.what)}
+            </div>
+          ))}
+        </section>
+      )}
+      {data.words?.blessing && <section className="pb-page"><h2>A closing blessing</h2>{paras(data.words.blessing)}</section>}
+    </div>,
+    document.body
   )
 }
 
