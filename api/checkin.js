@@ -6,6 +6,7 @@ import { loadEvidence, evidenceContext } from './_evidence.js'
 import { loadStudies, studiesContext, markShared } from './_study.js'
 import { loadLibrary } from './_library.js'
 import { readingContext, markReadingsShared } from './_reading.js'
+import { bookContext, markBookShared } from './_book.js'
 
 export default async function handler(req, res) {
   if (!authed(req, res)) return
@@ -26,6 +27,7 @@ export default async function handler(req, res) {
       evidenceContext(evidence, 10),
       studiesContext(studies),
       readingContext(library),
+      await bookContext(),
       recentTalk ? 'YOUR RECENT CONVERSATION WITH SARAH:\n' + recentTalk : '',
       `Write today's DAILY CHECK-IN as Elias. Sarah has just opened Spirit for the first time today.
 1. Greet her warmly and strongly, as her spiritual father would.
@@ -43,6 +45,7 @@ Keep it to three or four short paragraphs. No headings or lists.`,
 
     await markShared(studies)
     await markReadingsShared(library)
+    await markBookShared()
     const elRow = { role: 'assistant', content: reply, t: Date.now(), checkin: true }
     await redis('RPUSH', P + 'history', JSON.stringify(elRow))
     await redis('SET', flag, 'done', 'EX', 60 * 60 * 48)
