@@ -17,7 +17,8 @@ const KEY = (String(process.env.PRODIGI_API_KEY || process.env.PRODIGI_KEY || pr
   .replace(/x-api-key\s*[:=]?/gi, ' ').replace(/["'`]/g, ' ').trim().split(/\s+/).filter(Boolean)
   .sort((a, z) => z.length - a.length)[0] || '')
 const APP_URL = (process.env.APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'https://spirit-red.vercel.app')).replace(/\/$/, '')
-const LIVE = 'https://api.prodigi.com/v5', SANDBOX = 'https://api.sandbox.prodigi.com/v5'
+// Prodigi's Print API is version 4.0 (live and sandbox)
+const LIVE = 'https://api.prodigi.com/v4.0', SANDBOX = 'https://api.sandbox.prodigi.com/v4.0'
 
 export const DEFAULT_PRINT = {
   enabled: false, sku: '',
@@ -48,11 +49,12 @@ export function hasPrintKey() { return !!KEY }
 let base = null
 async function prodigiBase() {
   if (base) return base
-  const saved = await redis('GET', P + 'prodigibase').catch(() => null)
+  const saved = await redis('GET', P + 'prodigibase4').catch(() => null)
   if (saved && saved.startsWith(KEY.slice(0, 6) + '|')) return (base = saved.split('|')[1])
+  // A live key only works at the live address and a sandbox key only at the sandbox one — try both
   for (const b of [LIVE, SANDBOX]) {
-    const r = await fetch(`${b}/orders?top=1`, { headers: { 'X-API-Key': KEY } }).catch(() => null)
-    if (r && r.status !== 401 && r.status !== 403) { base = b; await redis('SET', P + 'prodigibase', `${KEY.slice(0, 6)}|${b}`).catch(() => {}); return b }
+    const r = await fetch(`${b}/Orders?top=1`, { headers: { 'X-API-Key': KEY } }).catch(() => null)
+    if (r && r.ok) { base = b; await redis('SET', P + 'prodigibase4', `${KEY.slice(0, 6)}|${b}`).catch(() => {}); return b }
   }
   return LIVE
 }
@@ -221,7 +223,7 @@ export async function orderBook(n) {
     await save() // saved first, so the PDF link works the moment Prodigi asks for it
 
     try {
-      const r = await fetch(`${await prodigiBase()}/orders`, {
+      const r = await fetch(`${await prodigiBase()}/Orders`, {
         method: 'POST',
         headers: { 'X-API-Key': KEY, 'Content-Type': 'application/json' },
         body: JSON.stringify({
