@@ -266,3 +266,64 @@ input[type=range] { accent-color: var(--pink); padding: 0; border: none; backgro
 .sleepinner { max-height: none; gap: 12px; }
 .sleepbox { display: flex; flex-direction: column; gap: 8px; }
 .sleepaudio { width: 100%; }
+
+/* ☆ Stars and highlights */
+.star-btn { font-size: 15px; }
+.star-btn.on { color: #D99A2B; font-weight: 700; }
+.star-pick { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-width: 100%; }
+.star-part { text-align: left; background: var(--card); color: var(--ink); border: 1.5px solid var(--border); border-radius: 12px; padding: 9px 11px; font-size: 15px; line-height: 1.45; }
+.star-part.on { border-color: #E8B04A; background: #FFF6DF; }
+.listenbig:disabled { opacity: 0.45; }
+
+/* The Book */
+.bookcard { background: linear-gradient(135deg, #3B1730, #6B2145); color: #FFF3F8; border: none; }
+.bookcard .date { color: #F8C9DD; }
+.booktitle { font-family: var(--script); font-size: 30px; color: #FFE3A6; line-height: 1.1; }
+.bookcover { text-align: center; padding: 26px 18px; border-radius: 22px; color: #FFF3F8; background: linear-gradient(180deg, var(--sky-top), #3B1730); box-shadow: 0 8px 24px rgba(92, 34, 68, 0.3); display: flex; flex-direction: column; gap: 6px; }
+.covertitle { font-family: var(--script); font-size: 38px; color: #FFE3A6; line-height: 1.1; }
+.coveryear { font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; font-size: 14px; }
+.coverdates, .coverby { font-size: 13.5px; color: #F8C9DD; }
+.coverby { font-style: italic; }
+.chaptertitle { text-align: left; background: none; border: none; padding: 0; font-weight: 700; font-size: 19px; color: var(--berry); }
+.kepttext { font-style: italic; white-space: pre-wrap; }
+.readerclose.dark { background: var(--berry); border-color: var(--berry); }
+
+/* The printable book */
+.printbook { position: fixed; inset: 0; z-index: 60; overflow-y: auto; background: #fff; color: #2b1522; font-family: Georgia, 'Times New Roman', serif; }
+.printbar { position: sticky; top: 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 16px; background: var(--bg); border-bottom: 1.5px solid var(--border); font-family: var(--body); z-index: 2; }
+.printbar .date { width: 100%; margin: 0; }
+.pb-page { max-width: 640px; margin: 0 auto; padding: 36px 28px; border-bottom: 1px dashed #e8c9d6; }
+.pb-page h2 { font-family: var(--script); font-weight: 400; font-size: 38px; color: #6B2145; margin: 0 0 16px; line-height: 1.1; }
+.pb-page p { font-size: 17px; line-height: 1.75; margin: 0 0 14px; }
+.pb-cover { text-align: center; min-height: 80vh; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; background: linear-gradient(180deg, #5C2244, #2a0f20); color: #FFF3F8; border: none; }
+.pb-cover h1 { font-family: var(--script); font-weight: 400; font-size: 54px; color: #FFE3A6; margin: 14px 0 0; line-height: 1.1; }
+.pb-cover h2 { color: #FFF3F8; font-family: var(--body); font-size: 18px; letter-spacing: 0.15em; text-transform: uppercase; }
+.pb-by { font-style: italic; color: #F8C9DD; }
+.pb-moon { width: 80px; height: 80px; border-radius: 50%; background: radial-gradient(circle at 40% 40%, #FFF6D8, #F2C76B); box-shadow: 0 0 40px rgba(242, 185, 92, 0.5); }
+.pb-month { font-family: var(--body); font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: #C93A70; margin-bottom: 4px; }
+.pb-page blockquote { margin: 0 0 18px; padding: 0 0 0 16px; border-left: 3px solid #E8B04A; font-style: italic; }
+.pb-page cite { display: block; font-size: 13px; color: #8a5570; font-style: normal; }
+.pb-exp h3 { font-size: 18px; color: #6B2145; margin: 18px 0 6px; }
+
+@media print {
+  html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+  body.printing #root { display: none !important; }
+  body.printing .printbook { position: static; overflow: visible; }
+  body.printing .printbar { display: none; }
+  .pb-page { border: none; page-break-after: always; break-after: page; }
+  .pb-cover { min-height: 95vh; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pb-moon { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* 📬 Printed book settings */
+.printset { gap: 10px; }
+.printset summary { font-weight: 700; color: var(--deep-pink); cursor: pointer; list-style: none; font-size: 15.5px; }
+.printset summary::-webkit-details-marker { display: none; }
+.printset summary::after { content: ' ▾'; }
+.printset[open] summary::after { content: ' ▴'; }
+.toggle { display: flex; gap: 10px; align-items: center; font-weight: 600; color: var(--berry); }
+.toggle input { width: 22px; height: 22px; accent-color: var(--pink); }
+.addr { display: flex; flex-direction: column; gap: 8px; }
+.printstatus { border-radius: 14px; padding: 10px 12px; font-size: 14px; line-height: 1.45; }
+.printstatus.ok { background: #EEF8EF; color: #2E6B3A; }
+.printstatus.bad { background: #FFF0F4; color: #A3264F; }
