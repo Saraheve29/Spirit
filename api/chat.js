@@ -3,6 +3,7 @@ import { loadEvidence, evidenceContext, EVIDENCE_RULE, keepEvidence } from './_e
 import { loadStudies, studiesContext, markShared, STUDY_RULE, keepStudies } from './_study.js'
 import { loadLibrary, libraryContext, LIBRARY_RULE, keepBooks } from './_library.js'
 import { readingContext, markReadingsShared } from './_reading.js'
+import { bookContext, markBookShared } from './_book.js'
 
 const KEEP = 300      // messages saved in Talk history
 const CONTEXT = 30    // recent messages Elias reads each time
@@ -28,7 +29,7 @@ export default async function handler(req, res) {
     if (!message) return res.status(400).json({ error: 'Empty message' })
 
     const [history, entries, evidence, studies, library] = await Promise.all([loadHistory(), loadEntries(), loadEvidence(), loadStudies(), loadLibrary()])
-    const system = await systemPrompt([journalContext(entries), evidenceContext(evidence), studiesContext(studies), libraryContext(library), readingContext(library), EVIDENCE_RULE, STUDY_RULE, LIBRARY_RULE])
+    const system = await systemPrompt([journalContext(entries), evidenceContext(evidence), studiesContext(studies), libraryContext(library), readingContext(library), await bookContext(), EVIDENCE_RULE, STUDY_RULE, LIBRARY_RULE])
     const recent = history.slice(-CONTEXT).map(m => ({ role: m.role, content: m.content }))
     const answer = await askModel([{ role: 'system', content: system }, ...recent, { role: 'user', content: message }])
     const kept = await keepEvidence(answer)
@@ -38,6 +39,7 @@ export default async function handler(req, res) {
     const saved = kept.saved
     await markShared(studies)
     await markReadingsShared(library)
+    await markBookShared()
 
     const now = Date.now()
     const userRow = { role: 'user', content: message, t: now }
