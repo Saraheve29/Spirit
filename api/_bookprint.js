@@ -12,7 +12,10 @@ import { bookYear, bookStart, yearRange } from './_book.js'
 
 const require = createRequire(import.meta.url)
 const SETTINGS = P + 'bookprint'
-const KEY = (process.env.PRODIGI_API_KEY || process.env.PRODIGI_KEY || process.env.PRODIGI || '').trim().replace(/^["']|["']$/g, '').trim()
+// Tidy the key: ignores a pasted "X-API-Key:" label, quote marks, spaces, line breaks, or the key pasted twice
+const KEY = (String(process.env.PRODIGI_API_KEY || process.env.PRODIGI_KEY || process.env.PRODIGI || '')
+  .replace(/x-api-key\s*[:=]?/gi, ' ').replace(/["'`]/g, ' ').trim().split(/\s+/).filter(Boolean)
+  .sort((a, z) => z.length - a.length)[0] || '')
 const APP_URL = (process.env.APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'https://spirit-red.vercel.app')).replace(/\/$/, '')
 const LIVE = 'https://api.prodigi.com/v5', SANDBOX = 'https://api.sandbox.prodigi.com/v5'
 
