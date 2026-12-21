@@ -665,9 +665,37 @@ async function toggleStar(m, text) {
   }
 }
 
+// ---------- Pictures you share with Elias (made smaller on the phone first, so they send quickly) ----------
+const MAX_PICS = 5
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => { resolve(img); URL.revokeObjectURL(url) }
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That picture couldn’t be opened.')) }
+    img.src = url
+  })
+}
+function shrink(img, maxSide, quality) {
+  const scale = Math.min(1, maxSide / Math.max(img.width, img.height))
+  const c = document.createElement('canvas')
+  c.width = Math.round(img.width * scale)
+  c.height = Math.round(img.height * scale)
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+  return c.toDataURL('image/jpeg', quality)
+}
+async function preparePic(file) {
+  const img = await loadImage(file)
+  return { image: shrink(img, 1280, 0.82), thumb: shrink(img, 320, 0.6) }
+}
+
 // ---------- A conversation (used by Talk, entries and monthly readings) ----------
-function Thread({ messages, busy, onSend, placeholder, tagFor, empty, tall, top }) {
+function Thread({ messages, busy, onSend, placeholder, tagFor, empty, tall, top, photos }) {
   const [text, setText] = useState('')
+  const [pics, setPics] = useState([])        // pictures waiting to be sent (Talk only)
+  const [picErr, setPicErr] = useState('')
+  const [bigPic, setBigPic] = useState(null)  // a picture opened full size
+  const picRef = useRef(null)
   const [big, setBig] = useState(false)       // the ⤢ button makes the box tall for long writing
   const [reader, setReader] = useState(null)  // Elias's message opened as a full page
   const [picking, setPicking] = useState(null) // ☆ choosing which parts of a message to keep in the Book
@@ -699,11 +727,25 @@ function Thread({ messages, busy, onSend, placeholder, tagFor, empty, tall, top 
 
   const send = async () => {
     const msg = text.trim()
-    if (!msg || busy) return
+    const sending = pics
+    if ((!msg && !sending.length) || busy) return
     mic.stop()
-    setText('')
-    const ok = await onSend(msg)
-    if (ok === false) setText(msg)
+    setText(''); setPics([]); setPicErr('')
+    const ok = await onSend(msg, sending)
+    if (ok === false) { setText(msg); setPics(sending) }
+  }
+
+  const pickPics = async e => {
+    const files = [...(e.target.files || [])].filter(f => f.type.startsWith('image/'))
+    e.target.value = ''
+    if (!files.length) return
+    const room = MAX_PICS - pics.length
+    setPicErr(files.length > room ? `You can share up to ${MAX_PICS} pictures at a time, so I've added the first ${Math.max(0, room)}.` : '')
+    try {
+      const ready = []
+      for (const f of files.slice(0, Math.max(0, room))) ready.push(await preparePic(f))
+      setPics(cur => [...cur, ...ready].slice(0, MAX_PICS))
+    } catch (err) { setPicErr(err.message) }
   }
 
   return (
@@ -715,7 +757,19 @@ function Thread({ messages, busy, onSend, placeholder, tagFor, empty, tall, top 
           <div key={(m.t || 0) + '-' + i} ref={i === messages.length - 1 ? lastRef : null} className={'msg ' + (m.role === 'user' ? 'me' : 'him') + (m.reading ? ' wide' : '')}>
             {tagFor && tagFor(m) && <span className="tag">{tagFor(m)}</span>}
             {m.role === 'user'
-              ? <div className="bubble">{m.content}</div>
+              ? <div className="bubble">
+                  {m.thumbs && m.thumbs.length > 0 && (
+                    <div className={'pics' + (m.thumbs.length > 1 ? ' many' : '')}>
+                      {m.thumbs.map((src, k) => (
+                        <button type="button" key={k} className="pic" onClick={() => setBigPic(src)} aria-label={`Picture ${k + 1}`}>
+                          <img src={src} alt="" />{m.thumbs.length > 1 && <span className="picnum">{k + 1}</span>}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {!m.thumbs && m.pics > 0 && <div className="date">🖼 {m.pics === 1 ? 'A picture' : `${m.pics} pictures`}</div>}
+                  {m.content}
+                </div>
               : <div className="bubble tappable" onClick={() => setReader(m)}><Words text={m.content} /></div>}
             {m.saved && m.saved.length > 0 && (
               <span className="savednote">❂ Elias placed {m.saved.map(t => `“${t}”`).join(', ')} in your Evidence Box</span>
@@ -765,21 +819,44 @@ function Thread({ messages, busy, onSend, placeholder, tagFor, empty, tall, top 
       {onSend && (
         <footer className="composer">
           {mic.listening && <p className="listening">Listening… speak freely, then tap ■ to stop</p>}
+          {photos && pics.length > 0 && (
+            <div className="picready">
+              <div className="picstrip">
+                {pics.map((p, k) => (
+                  <div key={k} className="picitem">
+                    <img src={p.thumb} alt="" />
+                    {pics.length > 1 && <span className="picnum">{k + 1}</span>}
+                    <button type="button" className="picx" onClick={() => setPics(cur => cur.filter((_, j) => j !== k))} aria-label="Remove picture">✕</button>
+                  </div>
+                ))}
+                {pics.length < MAX_PICS && <button type="button" className="picmore" onClick={() => picRef.current?.click()} aria-label="Add another picture">＋</button>}
+              </div>
+              <span className="date">{pics.length > 1 ? `${pics.length} pictures ready. Elias will see them numbered 1 to ${pics.length}` : 'Picture ready to show Elias'}</span>
+            </div>
+          )}
+          {photos && picErr && <p className="err">{picErr}</p>}
           <div className="inputrow">
             <textarea ref={boxRef} className={tall ? 'tall' : ''} value={text} placeholder={placeholder} rows={tall ? 6 : 1} onChange={e => setText(e.target.value)} />
             <div className="inputbtns">
+              {photos && (
+                <>
+                  <input ref={picRef} type="file" accept="image/*" multiple hidden onChange={pickPics} />
+                  <button className="mini picbtn" onClick={() => picRef.current?.click()} disabled={pics.length >= MAX_PICS} aria-label="Share pictures">🖼</button>
+                </>
+              )}
               <button className="mini" onClick={() => setBig(b => !b)} aria-label={big ? 'Make the box smaller' : 'Make the box bigger'}>{big ? '⤡' : '⤢'}</button>
               {mic.supported && (
                 <button className={'mic' + (mic.listening ? ' on' : '')} onClick={mic.toggle} aria-label={mic.listening ? 'Stop listening' : 'Speak'}>
                   {mic.listening ? '■' : '🎙'}
                 </button>
               )}
-              <button className="send" onClick={() => { setBig(false); send() }} disabled={busy || !text.trim()} aria-label="Send">➤</button>
+              <button className="send" onClick={() => { setBig(false); send() }} disabled={busy || (!text.trim() && !pics.length)} aria-label="Send">➤</button>
             </div>
           </div>
         </footer>
       )}
       {reader && <Reader message={reader} onClose={() => setReader(null)} />}
+      {bigPic && createPortal(<div className="picview" onClick={() => setBigPic(null)}><img src={bigPic} alt="" /><span className="date">Tap anywhere to close</span></div>, document.body)}
     </>
   )
 }
@@ -814,11 +891,12 @@ function Talk({ apiKey, onAuthFail, go }) {
     return () => { live = false }
   }, [])
 
-  const send = async msg => {
+  const send = async (msg, pics = []) => {
     setErr(''); setBusy(true)
-    setHistory(h => [...h, { role: 'user', content: msg, t: Date.now() }])
+    const thumbs = pics.map(p => p.thumb)
+    setHistory(h => [...h, { role: 'user', content: msg, t: Date.now(), ...(thumbs.length ? { thumbs } : {}) }])
     try {
-      const j = await api('/api/chat', apiKey, { method: 'POST', body: JSON.stringify({ message: msg }) })
+      const j = await api('/api/chat', apiKey, { method: 'POST', body: JSON.stringify({ message: msg, ...(pics.length ? { images: pics.map(p => p.image), thumbs } : {}) }) })
       setHistory(h => [...h.slice(0, -1), j.user, j.elias])
       startStudies(j.elias, apiKey)
       return true
@@ -840,6 +918,7 @@ function Talk({ apiKey, onAuthFail, go }) {
         messages={history}
         busy={busy}
         onSend={send}
+        photos
         placeholder="Speak with Elias…"
         tagFor={m => (m.checkin ? 'Daily check-in' : null)}
         empty={<div className="welcome"><div className="moon small" /><p>Elias is here, Sarah.</p></div>}
