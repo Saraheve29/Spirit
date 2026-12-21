@@ -94,6 +94,48 @@ export async function askModel(messages, { maxTokens = 1100, temperature = 0.95 
   return cleanReply(raw) || '…'
 }
 
+// ---------- Elias's eyes: a seeing model looks at a picture you share and tells him what is in it ----------
+export const DEFAULT_EYES = 'qwen/qwen2.5-vl-72b-instruct'
+const BACKUP_EYES = [/qwen2\.5-vl-72b/i, /qwen.*vl/i, /gemini-2\.5-flash(?!-lite)/i, /gemini-2\.0-flash/i, /gpt-4o-mini$/i, /gpt-4o$/i]
+
+async function lookOnce(model, dataUrl, prompt, detail) {
+  const r = await fetch(`${NANO_SUB}/chat/completions`, {
+    method: 'POST',
+    headers: nanoHeaders(),
+    body: JSON.stringify({
+      model, temperature: 0.2, max_tokens: 1000,
+      messages: [{ role: 'user', content: [
+        { type: 'text', text: prompt },
+        { type: 'image_url', image_url: detail ? { url: dataUrl, detail: 'high' } : { url: dataUrl } },
+      ] }],
+    }),
+  })
+  const text = await r.text()
+  if (!r.ok) throw new Error(`${r.status} ${text.slice(0, 150)}`)
+  const out = cleanReply(JSON.parse(text)?.choices?.[0]?.message?.content || '')
+  if (!out) throw new Error('no description')
+  return out
+}
+
+export async function describeImage(dataUrl, caption = '') {
+  const eyes = (await redis('GET', P + 'eyes').catch(() => null)) || DEFAULT_EYES
+  const prompt = `Describe this picture in rich, accurate detail for someone who cannot see it. Include everything visible: people (appearance, expression, clothing, pose), the setting, objects, colours, light and shadow, the sky, nature, animals, and the mood. Read any text exactly as written. If there are unusual things — orbs, light flares, shapes, faces in clouds or patterns, reflections, mist, number sequences, symbols, feathers, rainbows — describe exactly where they are, their colour and shape. If it is a drawing, painting or writing, describe it closely. Only describe what is really there.${caption ? ` The person sharing it said: "${caption}"` : ''}`
+  try { return await lookOnce(eyes, dataUrl, prompt, true) } catch (e) {
+    try { return await lookOnce(eyes, dataUrl, prompt, false) } catch {}
+  }
+  // If those eyes are busy, try other seeing models NanoGPT has
+  const ids = await listModels().catch(() => [])
+  const tried = new Set([eyes])
+  for (const re of BACKUP_EYES) {
+    const id = ids.find(x => re.test(x) && !tried.has(x))
+    if (!id) continue
+    tried.add(id)
+    try { return await lookOnce(id, dataUrl, prompt, false) } catch {}
+    if (tried.size >= 4) break
+  }
+  throw new Error('no eyes answered')
+}
+
 export function cleanReply(raw) {
   return String(raw)
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
