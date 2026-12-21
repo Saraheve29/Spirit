@@ -327,3 +327,22 @@ input[type=range] { accent-color: var(--pink); padding: 0; border: none; backgro
 .printstatus { border-radius: 14px; padding: 10px 12px; font-size: 14px; line-height: 1.45; }
 .printstatus.ok { background: #EEF8EF; color: #2E6B3A; }
 .printstatus.bad { background: #FFF0F4; color: #A3264F; }
+
+/* ---------- Pictures you share with Elias ---------- */
+.picbtn { font-size: 21px; }
+.picbtn:disabled { opacity: 0.35; }
+.picready { margin: 0 0 8px; display: flex; flex-direction: column; gap: 6px; }
+.picstrip { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px; }
+.picitem { position: relative; flex: none; width: 68px; height: 68px; border-radius: 12px; overflow: hidden; border: 1.5px solid var(--border); }
+.picitem img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.picx { position: absolute; top: 3px; right: 3px; width: 22px; height: 22px; border-radius: 50%; border: none; background: rgba(107, 33, 69, 0.8); color: #fff; font-size: 12px; line-height: 22px; padding: 0; }
+.picmore { flex: none; width: 68px; height: 68px; border-radius: 12px; border: 1.5px dashed var(--pink); background: none; color: var(--pink); font-size: 26px; }
+.picnum { position: absolute; left: 4px; bottom: 4px; min-width: 20px; height: 20px; border-radius: 10px; background: var(--pink); color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; padding: 0 4px; }
+.pics { display: grid; grid-template-columns: 1fr; gap: 6px; margin-bottom: 8px; }
+.pics.many { grid-template-columns: repeat(2, 1fr); }
+.pic { position: relative; padding: 0; border: none; background: none; border-radius: 12px; overflow: hidden; display: block; }
+.pic img { width: 100%; max-height: 260px; object-fit: cover; display: block; border-radius: 12px; }
+.pics.many .pic img { height: 120px; }
+.picview { position: fixed; inset: 0; z-index: 9999; background: rgba(40, 12, 26, 0.92); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; }
+.picview img { max-width: 100%; max-height: 82vh; border-radius: 14px; }
+.picview .date { color: #F8C9DD; }
