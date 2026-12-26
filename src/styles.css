@@ -346,3 +346,10 @@ input[type=range] { accent-color: var(--pink); padding: 0; border: none; backgro
 .picview { position: fixed; inset: 0; z-index: 9999; background: rgba(40, 12, 26, 0.92); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; }
 .picview img { max-width: 100%; max-height: 82vh; border-radius: 14px; }
 .picview .date { color: #F8C9DD; }
+
+/* ---------- Letters from Elias ---------- */
+.lettercard { background: linear-gradient(135deg, #FFE3EE, #F8C9DD); border: 1.5px solid #F1A9C6; }
+.lettercard .booktitle { color: var(--berry); }
+.lettercard .date { color: #7A3A5A; }
+.letterbtn { align-self: flex-start; margin-top: 6px; }
+.letteropen { font-style: italic; margin: 4px 0; }

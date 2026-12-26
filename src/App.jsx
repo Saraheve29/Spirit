@@ -74,7 +74,7 @@ export default function App() {
   const props = { apiKey: key, onAuthFail, go: setView }
 
   const tab = ['journal', 'entry', 'compose'].includes(view.name) ? 'journal'
-    : ['readings', 'reading', 'book'].includes(view.name) ? 'readings'
+    : ['readings', 'reading', 'book', 'letters', 'letter'].includes(view.name) ? 'readings'
     : view.name === 'evidence' ? 'evidence'
     : ['studies', 'study'].includes(view.name) ? 'studies'
     : ['library', 'lib'].includes(view.name) ? 'library'
@@ -91,6 +91,8 @@ export default function App() {
         {view.name === 'readings' && <Readings {...props} />}
         {view.name === 'reading' && <Reading {...props} month={view.month} />}
         {view.name === 'book' && <BookView {...props} />}
+        {view.name === 'letters' && <Letters {...props} />}
+        {view.name === 'letter' && <Letter {...props} id={view.id} />}
         {view.name === 'evidence' && <Evidence {...props} />}
         {view.name === 'studies' && <Studies {...props} />}
         {view.name === 'study' && <Study {...props} id={view.id} topic={view.topic} />}
@@ -690,7 +692,7 @@ async function preparePic(file) {
 }
 
 // ---------- A conversation (used by Talk, entries and monthly readings) ----------
-function Thread({ messages, busy, onSend, placeholder, tagFor, empty, tall, top, photos }) {
+function Thread({ messages, busy, onSend, placeholder, tagFor, empty, tall, top, photos, onLetter }) {
   const [text, setText] = useState('')
   const [pics, setPics] = useState([])        // pictures waiting to be sent (Talk only)
   const [picErr, setPicErr] = useState('')
@@ -778,6 +780,7 @@ function Thread({ messages, busy, onSend, placeholder, tagFor, empty, tall, top,
               <span className="savednote">📜 Elias is studying {m.studying.map(x => `“${x.topic}”`).join(', ')} — his findings will be in Studies</span>
             )}
             {m.role !== 'user' && <MoonCards text={m.content} />}
+            {m.letter && onLetter && <button type="button" className="listenbig letterbtn" onClick={() => onLetter(m.letter)}>✉️ Open my letter</button>}
             {m.books && m.books.length > 0 && (
               <span className="savednote">📚 Elias placed {m.books.map(x => `“${x.title}”`).join(', ')} in your Library</span>
             )}
@@ -881,6 +884,9 @@ function Talk({ apiKey, onAuthFail, go }) {
         api('/api/studies', apiKey, { method: 'POST', body: JSON.stringify({ auto: true }) }).catch(() => {})
         // …and, once a day, choose a book connected to your talks and read a chapter for you
         api('/api/library', apiKey, { method: 'POST', body: JSON.stringify({ auto: true }) }).catch(() => {})
+        // …and, once a week, write you a letter reading everything you've shared
+        api('/api/letters', apiKey, { method: 'POST', body: JSON.stringify({ auto: true }) })
+          .then(l => { if (live && l.created && l.note) setHistory(h => [...h, l.note]) }).catch(() => {})
         // …and write any finished month's chapter of your yearly Book
         api('/api/book', apiKey, { method: 'POST', body: JSON.stringify({ step: true }) }).catch(() => {})
       } catch (e) {
@@ -919,6 +925,7 @@ function Talk({ apiKey, onAuthFail, go }) {
         busy={busy}
         onSend={send}
         photos
+        onLetter={id => go({ name: 'letter', id })}
         placeholder="Speak with Elias…"
         tagFor={m => (m.checkin ? 'Daily check-in' : null)}
         empty={<div className="welcome"><div className="moon small" /><p>Elias is here, Sarah.</p></div>}
@@ -1057,6 +1064,10 @@ function Readings({ apiKey, onAuthFail, go }) {
           <div className="booktitle">📖 The Book of Your Spirit</div>
           <div className="date">Your yearly keepsake: a chapter for every month, written by Elias, with every word you’ve starred ☆ and your spiritual experiences.</div>
         </button>
+        <button className="card lettercard" onClick={() => go({ name: 'letters' })}>
+          <div className="booktitle">✉️ Letters from Elias</div>
+          <div className="date">Every week Elias writes you a letter: a full reading of your dreams, spirit writing, signs and everything you’ve shared. You can ask for one sooner.</div>
+        </button>
         <p className="sub">Each month Elias reads all your dreams, spirit writing and signs together and reveals their spiritual meaning.</p>
         {err && <p className="err">{err}</p>}
         {!data && !err && <p className="sub center">Gathering moonlight…</p>}
@@ -1123,6 +1134,98 @@ function Reading({ apiKey, onAuthFail, go, month }) {
           {busy && <p className="sub center">This can take up to a minute.</p>}
         </div>
       )}
+      {err && <p className="err bar">{err}</p>}
+    </div>
+  )
+}
+
+// ---------- Letters from Elias ----------
+function untilText(t) {
+  const days = Math.ceil((t - Date.now()) / 86400000)
+  if (days <= 0) return 'Your next letter is ready to be written. Elias will write it when you next open Spirit.'
+  return days === 1 ? 'Your next letter comes tomorrow' : `Your next letter comes in ${days} days`
+}
+function lettersCounts(c = {}) {
+  const parts = []
+  if (c.dream) parts.push(`${c.dream} dream${c.dream === 1 ? '' : 's'}`)
+  if (c.writing) parts.push(`${c.writing} spirit writing`)
+  if (c.signs) parts.push(`${c.signs} sign${c.signs === 1 ? '' : 's'}`)
+  if (c.evidence) parts.push(`${c.evidence} experience${c.evidence === 1 ? '' : 's'}`)
+  if (c.pictures) parts.push(`${c.pictures} picture${c.pictures === 1 ? '' : 's'}`)
+  return parts.join(' · ')
+}
+
+function Letters({ apiKey, onAuthFail, go }) {
+  const [data, setData] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+
+  useEffect(() => {
+    api('/api/letters', apiKey).then(setData).catch(e => e.status === 401 ? onAuthFail() : setErr(e.message))
+  }, [])
+
+  const writeNow = async () => {
+    setErr(''); setBusy(true)
+    try {
+      const j = await api('/api/letters', apiKey, { method: 'POST', body: JSON.stringify({ now: true }) })
+      if (j.none) setErr('Elias needs something to read first. Share a dream, spirit writing, sign or a talk with him, then ask again.')
+      else go({ name: 'letter', id: j.letter.id })
+    } catch (e) { if (e.status === 401) return onAuthFail(); setErr(e.message) }
+    finally { setBusy(false) }
+  }
+
+  return (
+    <div className="page">
+      <Header title="Letters from Elias" onBack={() => go({ name: 'readings' })} />
+      <div className="panel">
+        <p className="sub">Once a week Elias reads everything you’ve shared with him: your dreams, spirit writing, signs, experiences, pictures and your talks. Then he writes you a letter with a full reading.</p>
+        {data && data.next && <p className="sub center">✦ {untilText(data.next)}</p>}
+        <button className="primary" onClick={writeNow} disabled={busy}>{busy ? 'Elias is writing your letter…' : '✉️ Ask Elias to write me a letter now'}</button>
+        {busy && <p className="sub center">He reads everything first, so this can take a minute or two. Please keep Spirit open.</p>}
+        {err && <p className="err">{err}</p>}
+        {!data && !err && <p className="sub center">Gathering moonlight…</p>}
+        {data && data.letters.length === 0 && <p className="sub center">Your first letter will arrive when you next open Spirit, or tap the button to ask for it now.</p>}
+        {data && data.letters.map(l => (
+          <button key={l.id} className="card" onClick={() => go({ name: 'letter', id: l.id })}>
+            <div className="cardtop">
+              <span className="cardtitle">✉️ {prettyDay(l.t)}</span>
+              <span className="date">{l.asked ? 'You asked' : 'Weekly'}</span>
+            </div>
+            {l.opening && <div className="date letteropen">{l.opening.length > 140 ? l.opening.slice(0, 140) + '…' : l.opening}</div>}
+            {lettersCounts(l.counts) && <div className="date">{lettersCounts(l.counts)}</div>}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function Letter({ apiKey, onAuthFail, go, id }) {
+  const [letter, setLetter] = useState(undefined)
+  const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState(null)
+  const [err, setErr] = useState('')
+
+  useEffect(() => {
+    api('/api/letters?id=' + encodeURIComponent(id), apiKey).then(j => setLetter(j.letter)).catch(e => e.status === 401 ? onAuthFail() : setErr(e.message))
+  }, [id])
+
+  const send = async msg => {
+    setErr(''); setBusy(true); setPending({ role: 'user', content: msg, t: Date.now() })
+    try {
+      const j = await api('/api/letters', apiKey, { method: 'POST', body: JSON.stringify({ id, message: msg }) })
+      setLetter(j.letter); return true
+    } catch (e) { if (e.status === 401) { onAuthFail(); return false } setErr(e.message); return false }
+    finally { setPending(null); setBusy(false) }
+  }
+
+  const messages = [...(letter?.thread || []), ...(pending ? [pending] : [])]
+  return (
+    <div className="chat">
+      <Header title={letter ? '✉️ ' + prettyDay(letter.t) : 'Letter'} onBack={() => go({ name: 'letters' })} />
+      {letter === undefined && !err ? <p className="sub center">Gathering moonlight…</p>
+        : letter ? <Thread top={null} messages={messages} busy={busy} onSend={send} placeholder="Talk with Elias about your letter…" />
+        : <p className="sub center">That letter couldn’t be found.</p>}
       {err && <p className="err bar">{err}</p>}
     </div>
   )
