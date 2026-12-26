@@ -12,6 +12,9 @@
     "api/monthly.js": {
       "maxDuration": 60
     },
+    "api/letters.js": {
+      "maxDuration": 300
+    },
     "api/settings.js": {
       "maxDuration": 30
     },
